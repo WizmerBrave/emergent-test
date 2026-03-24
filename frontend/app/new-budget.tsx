@@ -532,6 +532,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     borderBottomWidth: 1,
     borderBottomColor: '#e2e8f0',
+    maxHeight: 50,
   },
   categoriesContent: {
     paddingHorizontal: 16,
