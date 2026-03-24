@@ -267,7 +267,7 @@ export default function NewBudget() {
               ]}>
                 <Ionicons
                   name={category.icon as any}
-                  size={20}
+                  size={16}
                   color={isActive ? category.color : '#94a3b8'}
                 />
               </View>
@@ -535,14 +535,14 @@ const styles = StyleSheet.create({
   },
   categoriesContent: {
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 8,
     gap: 8,
   },
   categoryTab: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     marginRight: 8,
     borderRadius: 20,
     backgroundColor: '#f8fafc',
@@ -554,15 +554,15 @@ const styles = StyleSheet.create({
     borderBottomWidth: 3,
   },
   categoryIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 8,
+    marginRight: 6,
   },
   categoryTabText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '500',
     color: '#64748b',
   },
