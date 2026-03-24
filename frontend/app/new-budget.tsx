@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, TextInput } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Modal } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useCart } from '../contexts/CartContext';
@@ -31,6 +31,10 @@ export default function NewBudget() {
   const [items, setItems] = React.useState<Item[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [sortBy, setSortBy] = React.useState<string>('name_asc');
+  const [selectedSubcategory, setSelectedSubcategory] = React.useState<string | null>(null);
+  const [subcategories, setSubcategories] = React.useState<string[]>([]);
+  const [showSortModal, setShowSortModal] = React.useState(false);
+  const [showFilterModal, setShowFilterModal] = React.useState(false);
 
   const categories: Category[] = [
     { id: 'studios', name: 'Estúdios', icon: 'home', color: '#8b5cf6', endpoint: '/api/studios' },
@@ -44,7 +48,13 @@ export default function NewBudget() {
 
   React.useEffect(() => {
     loadItems();
-  }, [selectedCategory, sortBy]);
+    loadSubcategories();
+    setSelectedSubcategory(null);
+  }, [selectedCategory]);
+
+  React.useEffect(() => {
+    loadItems();
+  }, [sortBy, selectedSubcategory]);
 
   const loadItems = async () => {
     setLoading(true);
@@ -56,16 +66,53 @@ export default function NewBudget() {
       
       // Add sorting for consumables and infrastructure
       if (selectedCategory === 'consumables' || selectedCategory === 'infrastructure') {
-        url += `?sort_by=${sortBy}`;
+        const params = new URLSearchParams();
+        params.append('sort_by', sortBy);
+        if (selectedSubcategory) {
+          params.append('category', selectedSubcategory);
+        }
+        url += `?${params.toString()}`;
       }
 
       const response = await fetch(url);
-      const data = await response.json();
+      let data = await response.json();
+      
+      // Client-side filtering for other categories if subcategory is selected
+      if (selectedSubcategory && selectedCategory !== 'consumables' && selectedCategory !== 'infrastructure') {
+        data = data.filter((item: Item) => item.category === selectedSubcategory);
+      }
+      
       setItems(data);
     } catch (error) {
       console.error('Erro ao carregar itens:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadSubcategories = async () => {
+    try {
+      const category = categories.find(c => c.id === selectedCategory);
+      if (!category) return;
+
+      if (selectedCategory === 'consumables') {
+        const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/consumables/categories`);
+        const data = await response.json();
+        setSubcategories(data.categories || []);
+      } else if (selectedCategory === 'infrastructure') {
+        const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/infrastructure/categories`);
+        const data = await response.json();
+        setSubcategories(data.categories || []);
+      } else {
+        // For other categories, extract unique categories from items
+        const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}${category.endpoint}`);
+        const data = await response.json();
+        const uniqueCategories = [...new Set(data.map((item: Item) => item.category))];
+        setSubcategories(uniqueCategories);
+      }
+    } catch (error) {
+      console.error('Erro ao carregar subcategorias:', error);
+      setSubcategories([]);
     }
   };
 
@@ -124,9 +171,61 @@ export default function NewBudget() {
 
   const handleSort = (sort: string) => {
     setSortBy(sort);
+    setShowSortModal(false);
+  };
+
+  const getSortLabel = (sort: string) => {
+    const labels: { [key: string]: string } = {
+      'name_asc': 'Nome A-Z',
+      'name_desc': 'Nome Z-A',
+      'price_asc': 'Menor Preço',
+      'price_desc': 'Maior Preço',
+    };
+    return labels[sort] || 'Ordenar';
+  };
+
+  const getSubcategoryLabel = (sub: string) => {
+    const labels: { [key: string]: string } = {
+      // Consumables
+      'fitas': 'Fitas',
+      'fixacao': 'Fixação',
+      'iluminacao': 'Iluminação',
+      'producao': 'Produção',
+      'higiene': 'Higiene',
+      'limpeza': 'Limpeza',
+      'cozinha': 'Cozinha',
+      'cenografia': 'Cenografia',
+      // Infrastructure
+      'apoio': 'Apoio',
+      'mobiliario': 'Mobiliário',
+      'estrutura': 'Estrutura',
+      'audio': 'Áudio',
+      'climatizacao': 'Climatização',
+      'seguranca': 'Segurança',
+      'eletrica': 'Elétrica',
+      'camarim': 'Camarim',
+      'comunicacao': 'Comunicação',
+      'internet': 'Internet',
+      // Others
+      'cameras': 'Câmeras',
+      'lentes': 'Lentes',
+      'suporte': 'Suporte',
+      'aereo': 'Aéreo',
+      'flash': 'Flash',
+      'controle': 'Controle',
+      'modificadores': 'Modificadores',
+      'alimentacao': 'Alimentação',
+      'logistica': 'Logística',
+      'seguro': 'Seguro',
+      'fotografia': 'Fotografia',
+      'beleza': 'Beleza',
+      'estudio': 'Estúdio',
+    };
+    return labels[sub] || sub;
   };
 
   const canShowSorting = selectedCategory === 'consumables' || selectedCategory === 'infrastructure';
+  const canShowFilter = subcategories.length > 0;
   const canChangeQuantity = selectedCategory !== 'studios' && selectedCategory !== 'services';
 
   return (
@@ -183,44 +282,32 @@ export default function NewBudget() {
         })}
       </ScrollView>
 
-      {/* Sorting Options */}
-      {canShowSorting && (
-        <View style={styles.sortingBar}>
-          <Text style={styles.sortingLabel}>Ordenar:</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sortingOptions}>
+      {/* Filter and Sort Bar */}
+      {(canShowFilter || canShowSorting) && (
+        <View style={styles.filterSortBar}>
+          {canShowFilter && (
             <TouchableOpacity
-              style={[styles.sortButton, sortBy === 'name_asc' && styles.sortButtonActive]}
-              onPress={() => handleSort('name_asc')}
+              style={[styles.filterSortButton, selectedSubcategory && styles.filterSortButtonActive]}
+              onPress={() => setShowFilterModal(true)}
             >
-              <Text style={[styles.sortButtonText, sortBy === 'name_asc' && styles.sortButtonTextActive]}>
-                Nome A-Z
+              <Ionicons name="funnel-outline" size={16} color={selectedSubcategory ? "#fff" : "#64748b"} />
+              <Text style={[styles.filterSortButtonText, selectedSubcategory && styles.filterSortButtonTextActive]}>
+                {selectedSubcategory ? getSubcategoryLabel(selectedSubcategory) : 'Filtrar'}
               </Text>
             </TouchableOpacity>
+          )}
+          
+          {canShowSorting && (
             <TouchableOpacity
-              style={[styles.sortButton, sortBy === 'name_desc' && styles.sortButtonActive]}
-              onPress={() => handleSort('name_desc')}
+              style={styles.filterSortButton}
+              onPress={() => setShowSortModal(true)}
             >
-              <Text style={[styles.sortButtonText, sortBy === 'name_desc' && styles.sortButtonTextActive]}>
-                Nome Z-A
+              <Ionicons name="swap-vertical-outline" size={16} color="#64748b" />
+              <Text style={styles.filterSortButtonText}>
+                {getSortLabel(sortBy)}
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.sortButton, sortBy === 'price_asc' && styles.sortButtonActive]}
-              onPress={() => handleSort('price_asc')}
-            >
-              <Text style={[styles.sortButtonText, sortBy === 'price_asc' && styles.sortButtonTextActive]}>
-                Menor Preço
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.sortButton, sortBy === 'price_desc' && styles.sortButtonActive]}
-              onPress={() => handleSort('price_desc')}
-            >
-              <Text style={[styles.sortButtonText, sortBy === 'price_desc' && styles.sortButtonTextActive]}>
-                Maior Preço
-              </Text>
-            </TouchableOpacity>
-          </ScrollView>
+          )}
         </View>
       )}
 
@@ -321,6 +408,90 @@ export default function NewBudget() {
           </TouchableOpacity>
         </View>
       )}
+
+      {/* Filter Modal */}
+      <Modal
+        visible={showFilterModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowFilterModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Filtrar por Subcategoria</Text>
+              <TouchableOpacity onPress={() => setShowFilterModal(false)}>
+                <Ionicons name="close" size={24} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.modalList}>
+              <TouchableOpacity
+                style={[styles.modalOption, !selectedSubcategory && styles.modalOptionActive]}
+                onPress={() => {
+                  setSelectedSubcategory(null);
+                  setShowFilterModal(false);
+                }}
+              >
+                <Text style={[styles.modalOptionText, !selectedSubcategory && styles.modalOptionTextActive]}>
+                  Todas
+                </Text>
+                {!selectedSubcategory && <Ionicons name="checkmark" size={20} color="#000" />}
+              </TouchableOpacity>
+
+              {subcategories.map((sub) => (
+                <TouchableOpacity
+                  key={sub}
+                  style={[styles.modalOption, selectedSubcategory === sub && styles.modalOptionActive]}
+                  onPress={() => {
+                    setSelectedSubcategory(sub);
+                    setShowFilterModal(false);
+                  }}
+                >
+                  <Text style={[styles.modalOptionText, selectedSubcategory === sub && styles.modalOptionTextActive]}>
+                    {getSubcategoryLabel(sub)}
+                  </Text>
+                  {selectedSubcategory === sub && <Ionicons name="checkmark" size={20} color="#000" />}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Sort Modal */}
+      <Modal
+        visible={showSortModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowSortModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Ordenar</Text>
+              <TouchableOpacity onPress={() => setShowSortModal(false)}>
+                <Ionicons name="close" size={24} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.modalList}>
+              {['name_asc', 'name_desc', 'price_asc', 'price_desc'].map((sort) => (
+                <TouchableOpacity
+                  key={sort}
+                  style={[styles.modalOption, sortBy === sort && styles.modalOptionActive]}
+                  onPress={() => handleSort(sort)}
+                >
+                  <Text style={[styles.modalOptionText, sortBy === sort && styles.modalOptionTextActive]}>
+                    {getSortLabel(sort)}
+                  </Text>
+                  {sortBy === sort && <Ionicons name="checkmark" size={20} color="#000" />}
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -573,14 +744,92 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#6366f1',
-    paddingHorizontal: 24,
-    paddingVertical: 14,
-    borderRadius: 12,
-    gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 8,
+    gap: 6,
   },
   summaryButtonText: {
     color: '#fff',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  filterSortBar: {
+    flexDirection: 'row',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+    gap: 8,
+  },
+  filterSortButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    gap: 6,
+  },
+  filterSortButtonActive: {
+    backgroundColor: '#000',
+    borderColor: '#000',
+  },
+  filterSortButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+  filterSortButtonTextActive: {
+    color: '#fff',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: '#fff',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '70%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#0f172a',
+  },
+  modalList: {
+    padding: 12,
+  },
+  modalOption: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 4,
+  },
+  modalOptionActive: {
+    backgroundColor: '#f8fafc',
+  },
+  modalOptionText: {
     fontSize: 16,
+    color: '#64748b',
+  },
+  modalOptionTextActive: {
+    color: '#000',
     fontWeight: '600',
   },
 });
